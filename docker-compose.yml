@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pharmacare
+      POSTGRES_USER: pharmacare
+      POSTGRES_PASSWORD: pharmacare_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - pharmacare_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pharmacare -d pharmacare"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pharmacare_postgres:
