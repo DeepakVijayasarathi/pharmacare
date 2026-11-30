@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { calculateInvoice, calculateRefund } from "./finance.js";
+import {
+  calculateInvoice,
+  calculateRefund,
+  validatePaymentAllocation,
+} from "./finance.js";
 
 describe("invoice financial calculations", () => {
   it("applies invoice discount before GST", () => {
@@ -26,5 +30,23 @@ describe("invoice financial calculations", () => {
     expect(refund.amount).toBe(90);
     expect(refund.tax).toBe(4.5);
     expect(refund.total).toBe(94.5);
+  });
+});
+
+describe("split payment allocation", () => {
+  it("accepts an exact split and reports credit exposure", () => {
+    expect(
+      validatePaymentAllocation(500, [
+        { method: "CASH", amount: 200 },
+        { method: "UPI", amount: 200 },
+        { method: "CREDIT", amount: 100 },
+      ]),
+    ).toEqual({ allocated: 500, method: "SPLIT", credit: 100 });
+  });
+
+  it("rejects incomplete payment", () => {
+    expect(() =>
+      validatePaymentAllocation(500, [{ method: "CASH", amount: 499 }]),
+    ).toThrow("PAYMENT_TOTAL_MISMATCH");
   });
 });

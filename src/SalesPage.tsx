@@ -12,6 +12,8 @@ import {
   Search,
   ShoppingCart,
   Trash2,
+  UserRoundCheck,
+  WalletCards,
   X,
   Zap,
 } from "lucide-react";
@@ -19,8 +21,10 @@ import {
   billingSearch,
   createSale,
   createSaleReturn,
+  getCustomers,
   getInvoice,
   getSales,
+  type CustomerAccount,
 } from "./api";
 
 const money = new Intl.NumberFormat("en-IN", {
@@ -122,6 +126,11 @@ function Invoice({
             <strong>{sale.invoiceNumber}</strong>
             <span>{new Date(sale.createdAt).toLocaleString("en-IN")}</span>
             <span>Payment: {sale.paymentMethod}</span>
+            {sale.payments?.length > 1 && (
+              <span>
+                {sale.payments.map((payment: any) => `${payment.method} ${money.format(Number(payment.amount))}`).join(" · ")}
+              </span>
+            )}
           </div>
         </header>
         <section className="invoice-party">
@@ -367,8 +376,12 @@ export function SalesPage() {
   const [heldCarts, setHeldCarts] = useState<HeldCart[]>(readHeldCarts);
   const [discount, setDiscount] = useState(0);
   const [payment, setPayment] = useState("CASH");
+  const [splitPayment, setSplitPayment] = useState(false);
+  const [splitAmounts, setSplitAmounts] = useState({ CASH: 0, UPI: 0, CARD: 0, CREDIT: 0 });
   const [cashTendered, setCashTendered] = useState(0);
   const [customer, setCustomer] = useState("");
+  const [selectedCustomer, setSelectedCustomer] = useState<CustomerAccount>();
+  const [customerMatches, setCustomerMatches] = useState<CustomerAccount[]>([]);
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerGstin, setCustomerGstin] = useState("");
   const [placeOfSupply, setPlaceOfSupply] = useState("");
@@ -395,6 +408,16 @@ export function SalesPage() {
     return () => clearTimeout(timer);
   }, [q]);
   useEffect(() => {
+    if (customer.trim().length < 2 || selectedCustomer?.name === customer) {
+      setCustomerMatches([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      getCustomers(customer).then(setCustomerMatches).catch(() => setCustomerMatches([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [customer, selectedCustomer]);
+  useEffect(() => {
     if (mode === "history")
       getSales()
         .then(setSales)
@@ -419,6 +442,7 @@ export function SalesPage() {
   }, [cart, discount, subtotal]);
   const total = Math.max(0, subtotal - discount + tax);
   const changeDue = payment === "CASH" ? Math.max(0, cashTendered - total) : 0;
+  const splitTotal = Object.values(splitAmounts).reduce((sum, amount) => sum + amount, 0);
   const scheduled = cart.some((item) => item.drugSchedule !== "OTC");
   function add(product: Product) {
     setCart((current) => {
@@ -452,7 +476,11 @@ export function SalesPage() {
     setCart([]);
     setDiscount(0);
     setCashTendered(0);
+    setSplitPayment(false);
+    setSplitAmounts({ CASH: 0, UPI: 0, CARD: 0, CREDIT: 0 });
     setCustomer("");
+    setSelectedCustomer(undefined);
+    setCustomerMatches([]);
     setCustomerAddress("");
     setCustomerGstin("");
     setPlaceOfSupply("");
@@ -503,12 +531,18 @@ export function SalesPage() {
     setMessage("");
     try {
       const sale = await createSale({
+        customerId: selectedCustomer?.id,
         customerName: customer || undefined,
         customerAddress: customerAddress || undefined,
         customerGstin: customerGstin || undefined,
         placeOfSupply: placeOfSupply || undefined,
         discount,
-        paymentMethod: payment,
+        paymentMethod: splitPayment ? undefined : payment,
+        payments: splitPayment
+          ? Object.entries(splitAmounts)
+              .filter(([, amount]) => amount > 0)
+              .map(([method, amount]) => ({ method, amount }))
+          : undefined,
         prescription: scheduled ? { patientName: customer, ...rx } : undefined,
         items: cart.map((item) => ({
           medicineId: item.id,
@@ -750,10 +784,32 @@ export function SalesPage() {
               <input
                 required={scheduled}
                 value={customer}
-                onChange={(e) => setCustomer(e.target.value)}
+                onChange={(e) => {
+                  setCustomer(e.target.value);
+                  if (selectedCustomer?.name !== e.target.value) setSelectedCustomer(undefined);
+                }}
                 placeholder="Walk-in customer"
               />
             </label>
+            {customerMatches.length > 0 && (
+              <div className="customer-matches">
+                {customerMatches.map((account) => (
+                  <button key={account.id} type="button" onClick={() => {
+                    setSelectedCustomer(account);
+                    setCustomer(account.name);
+                    setCustomerAddress(account.address || "");
+                    setCustomerGstin(account.gstin || "");
+                    setCustomerMatches([]);
+                  }}>
+                    <span><b>{account.name}</b><small>{account.phone}</small></span>
+                    <span><small>Balance</small><b>{money.format(account.balance)}</b></span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {selectedCustomer && (
+              <div className="selected-customer"><UserRoundCheck size={17} /><span><b>{selectedCustomer.name}</b><small>Credit available {money.format(Math.max(0, selectedCustomer.creditLimit - selectedCustomer.balance))}</small></span><button type="button" onClick={() => { setSelectedCustomer(undefined); setCustomer(""); }}>Change</button></div>
+            )}
             <details className="gst-details">
               <summary>GST / customer details</summary>
               <label>
@@ -861,6 +917,7 @@ export function SalesPage() {
               <select
                 value={payment}
                 onChange={(e) => setPayment(e.target.value)}
+                disabled={splitPayment}
               >
                 <option>CASH</option>
                 <option>UPI</option>
@@ -868,7 +925,26 @@ export function SalesPage() {
                 <option>CREDIT</option>
               </select>
             </label>
-            {payment === "CASH" && total > 0 && (
+            <label className="split-toggle">
+              <input type="checkbox" checked={splitPayment} onChange={(event) => {
+                setSplitPayment(event.target.checked);
+                setSplitAmounts({ CASH: 0, UPI: 0, CARD: 0, CREDIT: 0 });
+              }} />
+              <span><WalletCards size={17} /><b>Split payment</b><small>Combine cash, UPI, card or customer credit</small></span>
+            </label>
+            {splitPayment && total > 0 && (
+              <div className="split-payment-grid">
+                {(["CASH", "UPI", "CARD", "CREDIT"] as const).map((method) => (
+                  <label key={method} className={method === "CREDIT" && !selectedCustomer ? "disabled" : ""}>
+                    <span>{method}</span>
+                    <input type="number" min="0" max={total} step="0.01" disabled={method === "CREDIT" && !selectedCustomer} value={splitAmounts[method] || ""} onChange={(event) => setSplitAmounts({ ...splitAmounts, [method]: Math.max(0, Number(event.target.value)) })} placeholder="0.00" />
+                    <button type="button" onClick={() => setSplitAmounts({ ...splitAmounts, [method]: Number(Math.max(0, total - (splitTotal - splitAmounts[method])).toFixed(2)) })} disabled={method === "CREDIT" && !selectedCustomer}>Fill balance</button>
+                  </label>
+                ))}
+                <div className={Math.abs(splitTotal - total) <= 0.01 ? "split-balance ok" : "split-balance"}><span>{Math.abs(splitTotal - total) <= 0.01 ? "Fully allocated" : "Remaining"}</span><b>{money.format(Math.max(0, total - splitTotal))}</b></div>
+              </div>
+            )}
+            {!splitPayment && payment === "CASH" && total > 0 && (
               <div className="cash-tender">
                 <div className="cash-head"><span>Cash received</span><b>{cashTendered ? money.format(cashTendered) : "Enter amount"}</b></div>
                 <input type="number" min="0" step="1" value={cashTendered || ""} onChange={(event) => setCashTendered(Math.max(0, Number(event.target.value)))} placeholder={total.toFixed(2)} />
@@ -891,6 +967,8 @@ export function SalesPage() {
               disabled={
                 !cart.length ||
                 busy ||
+                (splitPayment && Math.abs(splitTotal - total) > 0.01) ||
+                (!splitPayment && payment === "CREDIT" && !selectedCustomer) ||
                 (scheduled &&
                   (!customer ||
                     !rx.patientAddress ||

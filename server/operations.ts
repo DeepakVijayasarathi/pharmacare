@@ -6,7 +6,11 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "./db.js";
 import { requireRole, type AuthenticatedRequest } from "./auth.js";
-import { calculateInvoice, calculateRefund } from "./finance.js";
+import {
+  calculateInvoice,
+  calculateRefund,
+  validatePaymentAllocation,
+} from "./finance.js";
 
 export const operationsRouter = Router();
 const money = z.coerce.number().min(0).max(100000000);
@@ -364,6 +368,118 @@ operationsRouter.get("/billing/search", async (req, res, next) => {
     next(e);
   }
 });
+operationsRouter.get("/customers", async (req, res, next) => {
+  try {
+    const search = String(req.query.search ?? "").trim();
+    const customers = await prisma.customer.findMany({
+      where: {
+        active: true,
+        ...(search
+          ? {
+              OR: [
+                { name: { contains: search, mode: "insensitive" } },
+                { phone: { contains: search } },
+              ],
+            }
+          : {}),
+      },
+      include: { ledger: { orderBy: { createdAt: "desc" }, take: 1 } },
+      orderBy: { name: "asc" },
+      take: 30,
+    });
+    res.json(
+      customers.map(({ ledger, ...customer }) => ({
+        ...customer,
+        creditLimit: Number(customer.creditLimit),
+        balance: ledger.length ? Number(ledger[0].balanceAfter) : 0,
+      })),
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+operationsRouter.post("/customers", async (req, res, next) => {
+  try {
+    const input = z
+      .object({
+        name: z.string().trim().min(2).max(100),
+        phone: z.string().trim().min(7).max(20),
+        email: z.email().optional().or(z.literal("")),
+        address: z.string().trim().max(300).optional(),
+        gstin: z.string().trim().toUpperCase().max(15).optional(),
+        creditLimit: money.default(0),
+      })
+      .parse(req.body);
+    const customer = await prisma.customer.create({
+      data: { ...input, email: input.email || null },
+    });
+    res.status(201).json({ ...customer, creditLimit: Number(customer.creditLimit), balance: 0 });
+  } catch (error) {
+    next(error);
+  }
+});
+operationsRouter.get("/customers/:id/ledger", async (req, res, next) => {
+  try {
+    const customer = await prisma.customer.findUniqueOrThrow({
+      where: { id: String(req.params.id) },
+      include: {
+        ledger: { include: { sale: { select: { invoiceNumber: true } } }, orderBy: { createdAt: "desc" }, take: 200 },
+      },
+    });
+    res.json(customer);
+  } catch (error) {
+    next(error);
+  }
+});
+operationsRouter.post("/customers/:id/payments", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const input = z
+      .object({
+        amount: money.refine((value) => value > 0),
+        method: z.enum(["CASH", "CARD", "UPI"]),
+        reference: z.string().trim().max(100).optional(),
+        notes: z.string().trim().max(300).optional(),
+      })
+      .parse(req.body);
+    const entry = await prisma.$transaction(
+      async (tx) => {
+        const customerId = String(req.params.id);
+        await tx.customer.findUniqueOrThrow({ where: { id: customerId } });
+        const latest = await tx.customerLedgerEntry.findFirst({
+          where: { customerId },
+          orderBy: { createdAt: "desc" },
+        });
+        const balance = Number(latest?.balanceAfter ?? 0);
+        if (input.amount > balance + 0.01)
+          throw new Error("PAYMENT_EXCEEDS_BALANCE");
+        const created = await tx.customerLedgerEntry.create({
+          data: {
+            customerId,
+            type: "PAYMENT",
+            amount: -input.amount,
+            balanceAfter: Math.max(0, balance - input.amount),
+            reference: input.reference,
+            notes: input.notes || `${input.method} receipt`,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            userId: req.user!.id,
+            action: "CUSTOMER_PAYMENT",
+            entityType: "Customer",
+            entityId: customerId,
+            after: { ...input, balanceAfter: Number(created.balanceAfter) },
+          },
+        });
+        return created;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+    res.status(201).json(entry);
+  } catch (error) {
+    next(error);
+  }
+});
 const prescriptionInput = z.object({
   patientName: z.string().min(2),
   patientAddress: z.string().min(5),
@@ -372,6 +488,7 @@ const prescriptionInput = z.object({
   prescriptionNumber: z.string().max(80).optional(),
 });
 const saleInput = z.object({
+  customerId: z.uuid().optional(),
   customerName: z.string().max(100).optional(),
   customerAddress: z.string().max(300).optional(),
   customerGstin: z
@@ -384,7 +501,18 @@ const saleInput = z.object({
   placeOfSupply: z.string().max(80).optional(),
   prescription: prescriptionInput.optional(),
   discount: money.default(0),
-  paymentMethod: z.enum(["CASH", "CARD", "UPI", "CREDIT"]),
+  paymentMethod: z.enum(["CASH", "CARD", "UPI", "CREDIT"]).optional(),
+  payments: z
+    .array(
+      z.object({
+        method: z.enum(["CASH", "CARD", "UPI", "CREDIT"]),
+        amount: money.refine((value) => value > 0),
+        reference: z.string().trim().max(100).optional(),
+      }),
+    )
+    .min(1)
+    .max(4)
+    .optional(),
   items: z
     .array(
       z.object({
@@ -393,7 +521,7 @@ const saleInput = z.object({
       }),
     )
     .min(1),
-});
+}).refine((value) => value.paymentMethod || value.payments?.length, { message: "Payment is required", path: ["payments"] });
 operationsRouter.post(
   "/sales",
   async (req: AuthenticatedRequest, res, next) => {
@@ -461,6 +589,31 @@ operationsRouter.post(
             })),
             input.discount,
           );
+          const payments = input.payments ?? [
+            { method: input.paymentMethod!, amount: total, reference: undefined },
+          ];
+          const paymentAllocation = validatePaymentAllocation(total, payments);
+          let customerBalance = 0;
+          let customerCreditLimit = 0;
+          if (input.customerId) {
+            const [customer, latestLedger] = await Promise.all([
+              tx.customer.findUniqueOrThrow({ where: { id: input.customerId } }),
+              tx.customerLedgerEntry.findFirst({
+                where: { customerId: input.customerId },
+                orderBy: { createdAt: "desc" },
+              }),
+            ]);
+            if (!customer.active) throw new Error("CUSTOMER_INACTIVE");
+            customerBalance = Number(latestLedger?.balanceAfter ?? 0);
+            customerCreditLimit = Number(customer.creditLimit);
+          }
+          if (paymentAllocation.credit > 0 && !input.customerId)
+            throw new Error("CREDIT_CUSTOMER_REQUIRED");
+          if (
+            paymentAllocation.credit > 0 &&
+            customerBalance + paymentAllocation.credit > customerCreditLimit + 0.01
+          )
+            throw new Error("CUSTOMER_CREDIT_LIMIT");
           const indiaNow = new Date(
             now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }),
           );
@@ -491,6 +644,7 @@ operationsRouter.post(
             data: {
               invoiceNumber,
               userId: req.user!.id,
+              customerId: input.customerId,
               customerName:
                 input.customerName || input.prescription?.patientName || null,
               customerAddress:
@@ -506,9 +660,29 @@ operationsRouter.post(
               igst,
               discount: input.discount,
               total,
-              paymentMethod: input.paymentMethod,
+              paymentMethod: paymentAllocation.method,
             },
           });
+          await tx.salePayment.createMany({
+            data: payments.map((payment) => ({
+              saleId: created.id,
+              method: payment.method,
+              amount: payment.amount,
+              reference: payment.reference || null,
+            })),
+          });
+          if (paymentAllocation.credit > 0 && input.customerId) {
+            await tx.customerLedgerEntry.create({
+              data: {
+                customerId: input.customerId,
+                saleId: created.id,
+                type: "CREDIT_SALE",
+                amount: paymentAllocation.credit,
+                balanceAfter: customerBalance + paymentAllocation.credit,
+                reference: invoiceNumber,
+              },
+            });
+          }
           if (input.prescription) {
             const retainUntil = new Date(now);
             retainUntil.setFullYear(retainUntil.getFullYear() + (h1 ? 3 : 1));
@@ -589,6 +763,8 @@ operationsRouter.get("/sales", async (_req, res, next) => {
               batch: { select: { batchNumber: true } },
             },
           },
+          payments: true,
+          customer: true,
         },
         orderBy: { createdAt: "desc" },
         take: 100,
@@ -606,6 +782,8 @@ operationsRouter.get("/sales/:id/invoice", async (req, res, next) => {
         include: {
           user: { select: { name: true } },
           prescription: true,
+          payments: true,
+          customer: true,
           returns: { include: { items: true }, orderBy: { createdAt: "desc" } },
           items: {
             include: {
@@ -1202,6 +1380,12 @@ export function operationsErrorHandler(
       "This batch already exists with a different expiry date. Verify the batch number.",
     SHOP_PROFILE_REQUIRED:
       "Configure the shop compliance profile before creating the first invoice.",
+    INVALID_PAYMENT_ALLOCATION: "Add at least one valid payment amount.",
+    PAYMENT_TOTAL_MISMATCH: "Payment amounts must exactly match the invoice total.",
+    CREDIT_CUSTOMER_REQUIRED: "Select a registered customer before using credit.",
+    CUSTOMER_CREDIT_LIMIT: "This sale would exceed the customer's credit limit.",
+    CUSTOMER_INACTIVE: "This customer account is inactive.",
+    PAYMENT_EXCEEDS_BALANCE: "Payment exceeds the customer's outstanding balance.",
   };
   if (error instanceof Error && conflicts[error.message])
     return res.status(409).json({ error: conflicts[error.message] });

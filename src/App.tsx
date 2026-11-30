@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CircleDollarSign,
   ClipboardList,
+  ContactRound,
   LayoutDashboard,
   Menu,
   PackagePlus,
@@ -35,6 +36,7 @@ import { AuthPage } from "./AuthPage";
 import { SalesPage } from "./SalesPage";
 import { OperationsPage, ReportsPage } from "./OperationsPage";
 import { CompliancePage } from "./CompliancePage";
+import { CustomersPage } from "./CustomersPage";
 
 const nav = [
   [LayoutDashboard, "Dashboard"],
@@ -43,6 +45,7 @@ const nav = [
   [ShoppingCart, "Sales & Billing"],
   [PackagePlus, "Purchases"],
   [Truck, "Suppliers"],
+  [ContactRound, "Customers"],
   [ClipboardList, "Reports"],
   [ShieldCheck, "Compliance"],
   [Users, "Users"],
@@ -495,6 +498,8 @@ export default function App() {
           <ReportsPage />
         ) : activePage === "Compliance" ? (
           <CompliancePage />
+        ) : activePage === "Customers" ? (
+          <CustomersPage />
         ) : activePage === "Settings" ? (
           <SettingsPage
             canManage={user.role !== "PHARMACIST"}

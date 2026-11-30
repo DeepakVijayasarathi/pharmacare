@@ -114,6 +114,34 @@ export function createSaleReturn(saleId: string, input: unknown) {
     body: JSON.stringify(input),
   });
 }
+export interface CustomerAccount {
+  id: string;
+  name: string;
+  phone: string;
+  email?: string | null;
+  address?: string | null;
+  gstin?: string | null;
+  creditLimit: number;
+  balance: number;
+}
+export function getCustomers(search = "") {
+  return request<CustomerAccount[]>(`/customers?search=${encodeURIComponent(search)}`);
+}
+export function createCustomer(input: unknown) {
+  return request<CustomerAccount>("/customers", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+export function getCustomerLedger(id: string) {
+  return request<any>(`/customers/${id}/ledger`);
+}
+export function recordCustomerPayment(id: string, input: unknown) {
+  return request<any>(`/customers/${id}/payments`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
 export function adjustStock(batchId: string, quantity: number, reason: string) {
   return request<any>(`/inventory/${batchId}/adjust`, {
     method: "POST",

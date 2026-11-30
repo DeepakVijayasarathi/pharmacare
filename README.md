@@ -41,6 +41,9 @@ The application intentionally ships without production dummy records. An empty d
 - Super Admin account governance with safe activation/deactivation, last-admin protection and automatic session revocation.
 - Database-backed master shop configuration used consistently by GST invoices, reports and compliance registers.
 - Stock-aware soft deactivation to preserve sales and purchase history.
+- Customer master accounts with credit limits, live balances and payment collection.
+- Transactional split tender across cash, UPI, card and controlled customer credit.
+- Fast-counter bill holding, barcode-first entry, cash change and keyboard shortcuts.
 - Responsive desktop/mobile navigation and explicit module staging.
 
 ## PostgreSQL migration
