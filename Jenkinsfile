@@ -29,7 +29,7 @@ pipeline {
 
     stage('Test') {
       steps {
-        sh 'docker run --rm --entrypoint npm "$RELEASE_IMAGE" test -- --run'
+        sh 'docker run --rm --user root --entrypoint npm "$RELEASE_IMAGE" test -- --run'
       }
     }
 
@@ -55,8 +55,9 @@ pipeline {
               cp /app/Dockerfile /release/Dockerfile
               cp /app/package.json /release/package.json
               cp /app/package-lock.json /release/package-lock.json
-              cp -R /app/prisma /release/prisma
-              cp -R /app/scripts /release/scripts
+              mkdir -p /release/prisma /release/scripts
+              cp -R /app/prisma/. /release/prisma/
+              cp -R /app/scripts/. /release/scripts/
               chmod 750 /release/scripts/backup.sh
             '
         '''
