@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BookmarkPlus,
   CheckCircle2,
+  CircleDollarSign,
   History,
+  Keyboard,
   Minus,
   Plus,
   Printer,
@@ -10,6 +13,7 @@ import {
   ShoppingCart,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
 import {
   billingSearch,
@@ -35,6 +39,25 @@ type Product = {
   drugSchedule: "OTC" | "H" | "H1" | "X";
 };
 type InvoiceData = { profile: any; sale: any };
+type CartItem = Product & { quantity: number };
+type HeldCart = {
+  id: string;
+  label: string;
+  items: CartItem[];
+  discount: number;
+  createdAt: string;
+};
+
+const HELD_CARTS_KEY = "pharmacare.pos.held-carts.v1";
+
+function readHeldCarts(): HeldCart[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(HELD_CARTS_KEY) || "[]");
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
 
 function lineAmount(product: Product, quantity: number) {
   let remaining = quantity;
@@ -340,9 +363,11 @@ export function SalesPage() {
   const [mode, setMode] = useState<"counter" | "history">("counter");
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Product[]>([]);
-  const [cart, setCart] = useState<Array<Product & { quantity: number }>>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [heldCarts, setHeldCarts] = useState<HeldCart[]>(readHeldCarts);
   const [discount, setDiscount] = useState(0);
   const [payment, setPayment] = useState("CASH");
+  const [cashTendered, setCashTendered] = useState(0);
   const [customer, setCustomer] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerGstin, setCustomerGstin] = useState("");
@@ -352,6 +377,7 @@ export function SalesPage() {
   const [sales, setSales] = useState<any[]>([]);
   const [invoice, setInvoice] = useState<InvoiceData>();
   const [returning, setReturning] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [rx, setRx] = useState({
     patientAddress: "",
     prescriberName: "",
@@ -374,6 +400,9 @@ export function SalesPage() {
         .then(setSales)
         .catch((e) => setMessage((e as Error).message));
   }, [mode]);
+  useEffect(() => {
+    localStorage.setItem(HELD_CARTS_KEY, JSON.stringify(heldCarts));
+  }, [heldCarts]);
   const subtotal = useMemo(
     () => cart.reduce((sum, item) => sum + lineAmount(item, item.quantity), 0),
     [cart],
@@ -389,6 +418,7 @@ export function SalesPage() {
       : 0;
   }, [cart, discount, subtotal]);
   const total = Math.max(0, subtotal - discount + tax);
+  const changeDue = payment === "CASH" ? Math.max(0, cashTendered - total) : 0;
   const scheduled = cart.some((item) => item.drugSchedule !== "OTC");
   function add(product: Product) {
     setCart((current) => {
@@ -418,6 +448,46 @@ export function SalesPage() {
       ),
     );
   }
+  function resetSale() {
+    setCart([]);
+    setDiscount(0);
+    setCashTendered(0);
+    setCustomer("");
+    setCustomerAddress("");
+    setCustomerGstin("");
+    setPlaceOfSupply("");
+    setRx({
+      patientAddress: "",
+      prescriberName: "",
+      prescriberAddress: "",
+      prescriptionNumber: "",
+    });
+    setQ("");
+    searchRef.current?.focus();
+  }
+  function holdSale() {
+    if (!cart.length) return;
+    const next: HeldCart = {
+      id: crypto.randomUUID(),
+      label: customer.trim() || `Counter bill ${heldCarts.length + 1}`,
+      items: cart,
+      discount,
+      createdAt: new Date().toISOString(),
+    };
+    setHeldCarts((current) => [next, ...current].slice(0, 12));
+    resetSale();
+    setMessage(`${next.label} held safely on this counter`);
+  }
+  function resumeSale(held: HeldCart) {
+    if (cart.length && !window.confirm("Replace the current bill with this held bill?")) return;
+    setCart(held.items);
+    setDiscount(held.discount);
+    setCustomer(held.label.startsWith("Counter bill") ? "" : held.label);
+    setHeldCarts((current) => current.filter((entry) => entry.id !== held.id));
+    setMode("counter");
+    setMessage(`${held.label} resumed`);
+    searchRef.current?.focus();
+  }
   async function openInvoice(id: string) {
     setBusy(true);
     try {
@@ -446,12 +516,7 @@ export function SalesPage() {
         })),
       });
       setMessage(`Invoice ${sale.invoiceNumber} completed`);
-      setCart([]);
-      setDiscount(0);
-      setCustomer("");
-      setCustomerAddress("");
-      setCustomerGstin("");
-      setPlaceOfSupply("");
+      resetSale();
       await openInvoice(sale.id);
     } catch (error) {
       setMessage((error as Error).message);
@@ -459,6 +524,28 @@ export function SalesPage() {
       setBusy(false);
     }
   }
+  useEffect(() => {
+    function shortcuts(event: KeyboardEvent) {
+      if (event.key === "F2") {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+      if (event.key === "F4" && mode === "counter") {
+        event.preventDefault();
+        holdSale();
+      }
+      if (event.key === "F8" && mode === "counter" && cart.length && !busy) {
+        event.preventDefault();
+        void checkout();
+      }
+      if (event.key === "Escape") {
+        setQ("");
+        searchRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", shortcuts);
+    return () => window.removeEventListener("keydown", shortcuts);
+  });
   return (
     <section className="page pos-page">
       <div className="page-title">
@@ -470,6 +557,12 @@ export function SalesPage() {
           </p>
         </div>
         <div className="title-actions">
+          {mode === "counter" && (
+            <button className="secondary" disabled={!cart.length} onClick={holdSale}>
+              <BookmarkPlus size={18} />
+              Hold bill
+            </button>
+          )}
           <button
             className={mode === "counter" ? "primary" : "secondary"}
             onClick={() => setMode("counter")}
@@ -535,16 +628,43 @@ export function SalesPage() {
           </div>
         </article>
       ) : (
+        <>
+        <div className="pos-command-bar">
+          <div><Zap size={16} /><b>Quick counter</b><span>Barcode scanner ready</span></div>
+          <div className="shortcut-list"><span><kbd>F2</kbd> Search</span><span><kbd>F4</kbd> Hold</span><span><kbd>F8</kbd> Pay</span><span><kbd>Esc</kbd> Reset scan</span></div>
+        </div>
+        {heldCarts.length > 0 && (
+          <article className="held-carts" aria-label="Held bills">
+            <div className="held-heading"><BookmarkPlus size={17} /><b>{heldCarts.length} held {heldCarts.length === 1 ? "bill" : "bills"}</b></div>
+            <div className="held-list">
+              {heldCarts.map((held) => (
+                <div key={held.id} className="held-card">
+                  <div><b>{held.label}</b><span>{held.items.length} items · {new Date(held.createdAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</span></div>
+                  <button className="mini-action" onClick={() => resumeSale(held)}>Resume</button>
+                  <button className="icon-btn danger" aria-label={`Delete ${held.label}`} onClick={() => setHeldCarts((current) => current.filter((entry) => entry.id !== held.id))}><Trash2 size={16} /></button>
+                </div>
+              ))}
+            </div>
+          </article>
+        )}
         <div className="pos-grid">
           <article className="panel product-picker">
             <div className="pos-search">
               <Search />
               <input
+                ref={searchRef}
                 autoFocus
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && results.length) {
+                    event.preventDefault();
+                    add(results[0]);
+                  }
+                }}
                 placeholder="Scan barcode or type medicine name…"
               />
+              <kbd>Enter</kbd>
             </div>
             <div className="product-results">
               {results.map((product) => (
@@ -611,9 +731,15 @@ export function SalesPage() {
                 ))
               )}
             </div>
+            {!!cart.length && (
+              <div className="cart-footer">
+                <span>{cart.reduce((sum, item) => sum + item.quantity, 0)} units in this bill</span>
+                <button className="text-danger" onClick={() => window.confirm("Clear this bill?") && resetSale()}>Clear bill</button>
+              </div>
+            )}
           </article>
           <aside className="panel checkout">
-            <h2>Bill summary</h2>
+            <div className="checkout-heading"><div><CircleDollarSign /><span><small>AMOUNT DUE</small><b>{money.format(total)}</b></span></div><span className="live-pill">LIVE</span></div>
             <label>
               Customer name {scheduled && "*"}
               <input
@@ -714,6 +840,13 @@ export function SalesPage() {
                   }
                 />
               </label>
+              <div className="discount-presets" aria-label="Quick discount">
+                {[0, 5, 10].map((percent) => (
+                  <button key={percent} type="button" onClick={() => setDiscount(Number((subtotal * percent / 100).toFixed(2)))}>
+                    {percent === 0 ? "No discount" : `${percent}%`}
+                  </button>
+                ))}
+              </div>
               <strong>
                 Total <b>{money.format(total)}</b>
               </strong>
@@ -730,6 +863,18 @@ export function SalesPage() {
                 <option>CREDIT</option>
               </select>
             </label>
+            {payment === "CASH" && total > 0 && (
+              <div className="cash-tender">
+                <div className="cash-head"><span>Cash received</span><b>{cashTendered ? money.format(cashTendered) : "Enter amount"}</b></div>
+                <input type="number" min="0" step="1" value={cashTendered || ""} onChange={(event) => setCashTendered(Math.max(0, Number(event.target.value)))} placeholder={total.toFixed(2)} />
+                <div className="cash-presets">
+                  {[total, Math.ceil(total / 100) * 100, Math.ceil(total / 500) * 500]
+                    .filter((value, index, values) => values.indexOf(value) === index)
+                    .map((value) => <button type="button" key={value} onClick={() => setCashTendered(value)}>{value === total ? "Exact" : money.format(value)}</button>)}
+                </div>
+                {cashTendered > 0 && <div className={cashTendered >= total ? "change-due ok" : "change-due short"}><span>{cashTendered >= total ? "Change due" : "Amount short"}</span><b>{money.format(cashTendered >= total ? changeDue : total - cashTendered)}</b></div>}
+              </div>
+            )}
             {message && (
               <div className="checkout-message">
                 <CheckCircle2 />
@@ -756,6 +901,7 @@ export function SalesPage() {
             </small>
           </aside>
         </div>
+        </>
       )}
       {invoice && !returning && (
         <Invoice

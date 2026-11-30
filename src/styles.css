@@ -1334,6 +1334,51 @@ td {
 .module-preview button {
   margin-top: 8px;
 }
+.pos-command-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  color: #dffcf5;
+  background: linear-gradient(110deg, #064e48, #087e6e 65%, #119b7f);
+  border-radius: 12px;
+  box-shadow: 0 10px 24px rgba(6, 78, 72, 0.14);
+}
+.pos-command-bar > div,
+.shortcut-list,
+.shortcut-list span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pos-command-bar span { font-size: .68rem; opacity: .82; }
+.pos-command-bar kbd,
+.pos-search kbd {
+  padding: 3px 7px;
+  color: #075b51;
+  background: #f2fffb;
+  border: 1px solid rgba(6, 78, 72, .18);
+  border-radius: 5px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, .12);
+  font: 700 .62rem/1.2 inherit;
+}
+.held-carts {
+  margin-bottom: 12px;
+  padding: 11px 13px;
+  background: #fff8e8;
+  border: 1px solid #f2d99a;
+  border-radius: 12px;
+}
+.held-heading { display: flex; align-items: center; gap: 7px; color: #815b0b; font-size: .76rem; }
+.held-list { display: flex; gap: 9px; margin-top: 9px; overflow-x: auto; }
+.held-card { min-width: 245px; display: flex; align-items: center; gap: 8px; padding: 9px 10px; background: white; border: 1px solid #f0dfb7; border-radius: 9px; }
+.held-card > div { flex: 1; min-width: 0; }
+.held-card b, .held-card span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.held-card b { font-size: .73rem; }
+.held-card span { margin-top: 2px; color: #88744a; font-size: .61rem; }
+.held-card .icon-btn { width: 28px; height: 28px; }
 .pos-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(300px, 0.7fr);
@@ -1356,6 +1401,7 @@ td {
   outline: 0;
   font-size: 1rem;
 }
+.pos-search > kbd { flex: none; }
 .product-results {
   max-height: 220px;
   overflow: auto;
@@ -1445,6 +1491,8 @@ td {
 .cart-row > .remove svg {
   width: 17px;
 }
+.cart-footer { display: flex; justify-content: space-between; align-items: center; padding: 11px 18px; color: #6d8084; background: #f8fbfb; border-top: 1px solid var(--line); font-size: .68rem; }
+.text-danger { padding: 0; border: 0; color: #b9444e; background: transparent; font-weight: 700; }
 .checkout {
   padding: 20px;
   height: max-content;
@@ -1454,6 +1502,13 @@ td {
 .checkout h2 {
   margin: 0 0 18px;
 }
+.checkout-heading { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; padding: 14px; background: linear-gradient(135deg, #e7f8f3, #f4fffc); border: 1px solid #ccece3; border-radius: 11px; }
+.checkout-heading > div { display: flex; align-items: center; gap: 10px; color: var(--primary); }
+.checkout-heading svg { width: 24px; height: 24px; }
+.checkout-heading small, .checkout-heading b { display: block; }
+.checkout-heading small { color: #66847d; font-size: .58rem; letter-spacing: .08em; }
+.checkout-heading b { margin-top: 2px; font-size: 1.2rem; }
+.live-pill { padding: 4px 7px; color: #087462; background: #d5f4eb; border-radius: 999px; font-size: .55rem; font-weight: 800; }
 .checkout > label {
   display: block;
   margin: 14px 0;
@@ -1502,6 +1557,17 @@ td {
 .totals > strong b {
   color: var(--primary);
 }
+.discount-presets,
+.cash-presets { display: flex; gap: 6px; margin-top: 8px; }
+.discount-presets button,
+.cash-presets button { flex: 1; padding: 6px 7px; color: #42635d; background: #f2f8f6; border: 1px solid #d9e9e5; border-radius: 6px; font-size: .62rem; font-weight: 700; }
+.cash-tender { margin: 12px 0; padding: 12px; background: #f8fafb; border: 1px solid var(--line); border-radius: 9px; }
+.cash-head, .change-due { display: flex; align-items: center; justify-content: space-between; }
+.cash-head { color: #536d72; font-size: .7rem; }
+.cash-tender > input { margin-top: 8px; }
+.change-due { margin-top: 10px; padding: 8px 9px; border-radius: 7px; font-size: .72rem; }
+.change-due.ok { color: #087462; background: #e3f8f1; }
+.change-due.short { color: #a5424a; background: #fff0f1; }
 .checkout-message {
   display: flex;
   gap: 7px;
