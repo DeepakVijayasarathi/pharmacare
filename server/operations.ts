@@ -1051,6 +1051,29 @@ operationsRouter.get("/reports/summary", async (req, res, next) => {
     next(e);
   }
 });
+
+operationsRouter.get("/reports/analytics", async (req, res, next) => {
+  try {
+    const dateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    const from = req.query.from ? dateText.parse(String(req.query.from)) : today;
+    const to = req.query.to ? dateText.parse(String(req.query.to)) : today;
+    if (from > to) return res.status(422).json({ error: "From date must not be after to date." });
+    const range = { gte: new Date(`${from}T00:00:00+05:30`), lte: new Date(`${to}T23:59:59.999+05:30`) };
+    const [items, cashiers] = await Promise.all([
+      prisma.saleItem.groupBy({ by: ["medicineId"], where: { sale: { createdAt: range, status: { not: "CANCELLED" } } }, _sum: { quantity: true, total: true }, orderBy: { _sum: { total: "desc" } }, take: 10 }),
+      prisma.sale.groupBy({ by: ["userId"], where: { createdAt: range, status: { not: "CANCELLED" } }, _count: true, _sum: { total: true }, orderBy: { _sum: { total: "desc" } } }),
+    ]);
+    const [medicines, users] = await Promise.all([
+      prisma.medicine.findMany({ where: { id: { in: items.map((x) => x.medicineId) } }, select: { id: true, name: true, strength: true, sku: true } }),
+      prisma.user.findMany({ where: { id: { in: cashiers.map((x) => x.userId) } }, select: { id: true, name: true } }),
+    ]);
+    res.json({
+      products: items.map((x) => ({ ...medicines.find((m) => m.id === x.medicineId), quantity: x._sum.quantity ?? 0, revenue: Number(x._sum.total ?? 0) })),
+      cashiers: cashiers.map((x) => ({ ...users.find((u) => u.id === x.userId), invoices: x._count, revenue: Number(x._sum.total ?? 0) })),
+    });
+  } catch (e) { next(e); }
+});
 operationsRouter.get(
   "/users",
   requireRole("SUPERADMIN", "ADMIN"),

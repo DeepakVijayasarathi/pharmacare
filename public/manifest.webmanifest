@@ -1,0 +1,12 @@
+{
+  "name": "PharmaCare Management Suite",
+  "short_name": "PharmaCare",
+  "description": "Secure pharmacy counter and inventory management",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f8f7",
+  "theme_color": "#0d806c",
+  "icons": [
+    { "src": "/pharmacare-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

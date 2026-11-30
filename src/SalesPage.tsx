@@ -86,6 +86,11 @@ function Invoice({
     <div className="modal-backdrop invoice-backdrop">
       <article className="modal invoice-modal printable-invoice">
         <div className="invoice-actions no-print">
+          <button className="secondary" onClick={() => {
+            const lines = sale.items.map((item: any) => `${item.medicine.name} x${item.quantity}`).join(", ");
+            const text = `${profile?.name ?? "Pharmacy"} invoice ${sale.invoiceNumber}\n${lines}\nTotal: ${money.format(Number(sale.total))}\nThank you.`;
+            window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+          }}>Share WhatsApp</button>
           <button
             className="secondary"
             onClick={startReturn}

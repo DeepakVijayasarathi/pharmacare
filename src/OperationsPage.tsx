@@ -15,6 +15,7 @@ import {
   adjustStock,
   createOperation,
   getOperationData,
+  getReportAnalytics,
   getReportSummary,
   setUserStatus,
 } from "./api";
@@ -665,7 +666,14 @@ export function ReportsPage() {
     sgst: number;
     igst: number;
   }>();
-  const load = () => getReportSummary(from, to).then(setD);
+  const [analytics, setAnalytics] = useState<{ products: any[]; cashiers: any[] }>({ products: [], cashiers: [] });
+  const load = () => Promise.all([getReportSummary(from, to), getReportAnalytics(from, to)]).then(([summary, detail]) => { setD(summary); setAnalytics(detail); });
+  const exportCsv = () => {
+    const rows: unknown[][] = [["Report", "From", "To", "Value"], ...Object.entries(d ?? {}).map(([key, value]) => [key, from, to, value]), [], ["Top products", "SKU", "Quantity", "Revenue"], ...analytics.products.map((p) => [p.name, p.sku, p.quantity, p.revenue]), [], ["Cashier", "Invoices", "Revenue"], ...analytics.cashiers.map((c) => [c.name, c.invoices, c.revenue])];
+    const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? "").replaceAll('"', '""')}"`).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a"); link.href = url; link.download = `pharmacare-report-${from}-${to}.csv`; link.click(); URL.revokeObjectURL(url);
+  };
   useEffect(() => {
     void load();
   }, []);
@@ -691,6 +699,7 @@ export function ReportsPage() {
           <button className="primary" onClick={load}>
             Apply
           </button>
+          <button className="secondary" onClick={exportCsv} disabled={!d}>Export CSV</button>
         </div>
       </div>
       <div className="report-cards">
@@ -716,6 +725,10 @@ export function ReportsPage() {
             </b>
           </article>
         ))}
+      </div>
+      <div className="analytics-grid">
+        <article className="panel analytics-table"><h2>Top products</h2><p>Sales value and quantity for the selected period.</p><div className="table-wrap"><table><thead><tr><th>Medicine</th><th>SKU</th><th>Qty</th><th>Revenue</th></tr></thead><tbody>{analytics.products.map((p) => <tr key={p.id}><td>{p.name} {p.strength}</td><td>{p.sku}</td><td>{p.quantity}</td><td>₹{Number(p.revenue).toFixed(2)}</td></tr>)}</tbody></table></div></article>
+        <article className="panel analytics-table"><h2>Cashier performance</h2><p>Invoice throughput and billed value.</p><div className="table-wrap"><table><thead><tr><th>Cashier</th><th>Invoices</th><th>Revenue</th></tr></thead><tbody>{analytics.cashiers.map((c) => <tr key={c.id}><td>{c.name}</td><td>{c.invoices}</td><td>₹{Number(c.revenue).toFixed(2)}</td></tr>)}</tbody></table></div></article>
       </div>
     </section>
   );

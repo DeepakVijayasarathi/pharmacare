@@ -187,6 +187,9 @@ export function changePassword(currentPassword: string, newPassword: string) {
     body: JSON.stringify({ currentPassword, newPassword }),
   });
 }
+export function getReportAnalytics(from: string, to: string) {
+  return request<{ products: any[]; cashiers: any[] }>(`/reports/analytics?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+}
 export function getComplianceProfile() {
   return request<Record<string, string> | null>("/compliance/profile");
 }
