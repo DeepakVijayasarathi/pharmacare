@@ -691,6 +691,13 @@ header {
   justify-content: space-between;
   margin-bottom: 26px;
 }
+.pos-page .page-title {
+  align-items: flex-start;
+  margin-bottom: 18px;
+}
+.pos-page .title-actions {
+  align-self: flex-start;
+}
 .page-title span {
   color: #168574;
   font-size: 0.7rem;

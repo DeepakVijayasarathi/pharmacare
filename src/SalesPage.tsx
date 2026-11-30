@@ -557,26 +557,31 @@ export function SalesPage() {
           </p>
         </div>
         <div className="title-actions">
-          {mode === "counter" && (
-            <button className="secondary" disabled={!cart.length} onClick={holdSale}>
+          {mode === "counter" && cart.length > 0 && (
+            <button className="secondary" onClick={holdSale}>
               <BookmarkPlus size={18} />
               Hold bill
             </button>
           )}
-          <button
-            className={mode === "counter" ? "primary" : "secondary"}
-            onClick={() => setMode("counter")}
-          >
-            <ShoppingCart size={18} />
-            New sale
-          </button>
-          <button
-            className={mode === "history" ? "primary" : "secondary"}
-            onClick={() => setMode("history")}
-          >
-            <History size={18} />
-            Sales history
-          </button>
+          {(mode === "history" || cart.length > 0) && (
+            <button
+              className="primary"
+              onClick={() => {
+                if (cart.length && !window.confirm("Start a new bill and clear the current one?")) return;
+                resetSale();
+                setMode("counter");
+              }}
+            >
+              <ShoppingCart size={18} />
+              {cart.length ? "New bill" : "New sale"}
+            </button>
+          )}
+          {mode === "counter" && (
+            <button className="secondary" onClick={() => setMode("history")}>
+              <History size={18} />
+              Sales history
+            </button>
+          )}
         </div>
       </div>
       {mode === "history" ? (
