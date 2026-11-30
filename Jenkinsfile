@@ -76,7 +76,7 @@ pipeline {
             -v "$APP_ROOT:$APP_ROOT" \
             -w "$APP_ROOT" \
             docker:cli compose --env-file .env.production \
-              -f docker-compose.production.yml up -d --no-build
+              -f docker-compose.production.yml up -d --no-build --no-deps app
         '''
       }
     }
